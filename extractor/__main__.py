@@ -11,10 +11,19 @@ warnings.filterwarnings("ignore", message=r"\[W008\]", category=UserWarning)
 GT: str = "input/ground_truth_sin_inferencias.csv"
 
 
-def save_dataframe_to_csv(data, output: str) -> pd.DataFrame:
+def save_dataframe_to_csv(data, output: str, id_column: str = None) -> pd.DataFrame:
     df = pd.DataFrame(data, index=None)
-    df.set_index("description", inplace=True)
-    df.to_csv(output)
+    
+    if id_column and id_column in df.columns:
+        cols = [id_column]
+        if 'description' in df.columns:
+            cols.append('description')
+        cols.extend([col for col in df.columns if col not in cols])
+        df = df[cols]
+        df.to_csv(output, index=False)
+    else:
+        df.set_index("description", inplace=True)
+        df.to_csv(output)
     return df
 
 
@@ -38,7 +47,7 @@ def process_result(result: pd.DataFrame, args: argparse.Namespace) -> pd.DataFra
     return result
 
 
-def run_qa(input: pd.DataFrame) -> tuple[list[pd.DataFrame], list[str]]:
+def run_qa(input: pd.DataFrame, id_column: str = None) -> tuple[list[pd.DataFrame], list[str]]:
     from src.qa import qa
 
     models: list[str] = [
@@ -47,20 +56,21 @@ def run_qa(input: pd.DataFrame) -> tuple[list[pd.DataFrame], list[str]]:
         "timpal0l/mdeberta-v3-base-squad2",
     ]
 
-    results = [qa(input, model) for model in models]
+    results = [qa(input, model) for model in models]  
     return results, [model.split("/")[0] for model in models]
 
 
-def run_rbm(input: pd.DataFrame) -> tuple[pd.DataFrame, str]:
-    from src.rbm import rbm
 
-    return rbm(input), "rbm"
+def run_rbm(input: pd.DataFrame, id_column: str = None) -> tuple[pd.DataFrame, str]:
+    from src.rbm.run import rbm  
+    return rbm(input, id_column), "rbm"  
 
 
-def run_ner(input: pd.DataFrame) -> tuple[pd.DataFrame, str]:
+
+def run_ner(input: pd.DataFrame, id_column: str = None) -> tuple[pd.DataFrame, str]:
     from src.ner import ner
 
-    return ner(input), "ner"
+    return ner(input), "ner"  
 
 
 def parse_args(functions: list[str]) -> argparse.Namespace:
@@ -93,6 +103,12 @@ def parse_args(functions: list[str]) -> argparse.Namespace:
         type=int,
         help="Select the first NROWS rows of the file",
     )
+    parser.add_argument(
+    "--id-column",
+    type=str,
+    default=None,
+    help="Nombre de la columna a usar como ID (se incluirá en el output)",
+    )
     return parser.parse_args()
 
 
@@ -110,8 +126,9 @@ def main():
 
     args: argparse.Namespace = parse_args(list(functions.keys()))
     input: pd.DataFrame = process_input(args)
+    id_column = args.id_column
 
-    results, filenames = functions[args.strategy](input)
+    results, filenames = functions[args.strategy](input, id_column)
     results = results if isinstance(results, list) else [results]
     results = [process_result(result, args) for result in results]
 
@@ -122,10 +139,11 @@ def main():
             evaluation = Evaluation(input, result)
             evaluation.evaluate()
 
-            save_dataframe_to_csv(result, f"output/{filename}.csv")
+            save_dataframe_to_csv(result, f"output/{filename}.csv", id_column)
             evaluation.save(f"output/evaluation_{filename}.json")
     elif args.strategy == "rbm":
-        save_dataframe_to_csv(results[0], f"output/rbm_ovs_ave.csv")
+        save_dataframe_to_csv(results[0], f"output/rbm_ovs_ave.csv", id_column)
+        
     else:
         raise NotImplementedError("La estrategia elegida no puede procesar un archivo distinto al ground truth. Usa rbm.")
 

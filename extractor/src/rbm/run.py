@@ -38,11 +38,15 @@ def medidas(predichos):
             result.append(medidas.rstrip(" x"))
     return result
 
-def rbm(input: pd.DataFrame) -> pd.DataFrame:
+def rbm(input: pd.DataFrame, id_column: str = None) -> pd.DataFrame:
     MATCHER = Matcher()
     input= input.fillna("")
     data = []
     for _, row in input.iterrows():
+        result_row = {}
+        if id_column and id_column in input.columns:
+            result_row[id_column] = row[id_column]
+
         description= normalize(row["description"])
         candidate_pairs = MATCHER.get_pairs(description)
         candidate_pairs["dir_nro"]= descartar_ultimo_token(candidate_pairs["dir_nro"])
@@ -78,6 +82,9 @@ def rbm(input: pd.DataFrame) -> pd.DataFrame:
             "loteo_ph": None, 
         }
         select_best_candidate(candidate_pairs, estructura)
-        estructura["description"] = description
-        data.append(estructura)
+        
+        result_row.update(estructura)
+        result_row["description"] = description
+       
+        data.append(result_row)
     return pd.DataFrame(data, index=None)
